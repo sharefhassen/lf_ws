@@ -23,6 +23,7 @@ from geometry_msgs.msg import PoseStamped, Twist, PoseArray
 from rclpy.qos import qos_profile_sensor_data
 
 from lf_leader_ctrl.common.benchmark import CURVES
+from lf_leader_ctrl.safety.obstacle_report import obstacle_report
 from lf_leader_ctrl.leaders.lemniscate_leader import LemniscateLeader, wrap_to_pi
 
 
@@ -88,7 +89,7 @@ class FormationLeader(LemniscateLeader):
                                      lambda m, j=j: self._mate_cb(j, m), qos_profile_sensor_data)
 
         # Nearest non-teammate LiDAR point (layer-independent): x = distance [m] (inf = none
-        # within 1.2 m), y = bearing [deg] from the heading. Used by the followers' leader_hold.
+        # within 1.2 m), y = bearing [deg], z = nearest forward range [m] for APF/BaS holds.
         from geometry_msgs.msg import Vector3
         self._obs_pub = self.create_publisher(Vector3, "/lf_leader/obs_nearest", 10)
         self._obs_k = 0                                   # published every 5th control step
@@ -105,22 +106,7 @@ class FormationLeader(LemniscateLeader):
             f"s0={self.s:.3f} v_path_nom={self.get_parameter('v_path_nom').value}")
 
     def _publish_obs_nearest(self):
-        from geometry_msgs.msg import Vector3
-        from lf_leader_ctrl.safety.cbf_qp import body_points
-        try:
-            pts = body_points(getattr(self, "scan", None), 1.2, mates=list(self.mates.values()),
-                              pose=(float(self.x), float(self.y), float(self.th)),
-                              mate_radius=float(self.get_parameter("mate_radius").value))
-        except Exception:
-            return
-        pts = [(ox, oy) for ox, oy, m in pts if not m]
-        msg = Vector3()
-        if pts:
-            ox, oy = min(pts, key=lambda p: p[0] ** 2 + p[1] ** 2)
-            msg.x, msg.y = math.hypot(ox, oy), math.degrees(math.atan2(oy, ox))
-        else:
-            msg.x, msg.y = float("inf"), 0.0
-        self._obs_pub.publish(msg)
+        self._obs_pub.publish(obstacle_report(self))
 
     def _scan_points_front(self, scan, front_half_angle_rad: float, d0: float):
         return self._scan_points_front_mates(scan, front_half_angle_rad, d0) + \

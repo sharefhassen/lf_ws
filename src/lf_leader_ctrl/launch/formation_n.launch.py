@@ -82,10 +82,11 @@ Arguments (all optional)
                    "" = layer defaults (0.19). APF's stop distance is 0.28  ("")
   detour           true: CBF/BaS get APF-like detour guidance (side choice from 0.6 m) before
                    the filter (safety/detour.py)  (false)
-  leader_hold      followers scale their speed by this factor while the formation leader is
-                   avoiding and leader_hold_after s after (0 = halt); "" = off  ("")
-  leader_hold_mode avoid (leader's avoidance flag) | approach (leader faces an obstacle within
-                   0.7 m until it is abeam, bearing < 90 deg) | beside (bearing 60-120 deg) |
+  leader_hold      scale nominal forward speed during the hold and leader_hold_after seconds
+                   afterward. APF scales tracking before blending in local avoidance. "" = off
+  leader_hold_mode avoid (leader's avoidance flag) | approach (within 0.7 m, bearing < 90 deg,
+                   nearest forward obstacle for APF/BaS, nearest overall for CBF) |
+                   beside (bearing 60-120 deg) |
                    detour (from facing the obstacle until it is behind AND the leader is back within
                    0.15 m of its reference: the wait adapts to each safety layer)  (avoid)
   leader_hold_source leader | chain (also wait while the parent follower passes an obstacle;

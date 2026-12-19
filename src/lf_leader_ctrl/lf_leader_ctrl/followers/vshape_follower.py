@@ -30,6 +30,7 @@ import time
 from typing import List, Optional, Tuple
 from lf_leader_ctrl.controllers import NKFController, PTSMCController
 from lf_leader_ctrl.controllers.base_controller import station_velocity
+from lf_leader_ctrl.safety.obstacle_report import obstacle_report
 
 import rclpy
 from rclpy.node import Node
@@ -451,8 +452,8 @@ class VShapeFollower(Node):
             install_bas(self)
 
         # Paper B option: slow down while the formation leader is avoiding (and leader_hold_after s
-        # after). Wraps the command before the safety filter, so the filter still has the last word.
-        self.declare_parameter("leader_hold_scale", 1.0)     # 1 = off, 0 = halt
+        # after). Scale APF tracking before blending, or the input to the CBF/BaS filter.
+        self.declare_parameter("leader_hold_scale", 1.0)     # 1 = off, 0 = zero nominal speed
         self.declare_parameter("leader_hold_after", 2.0)
         self.declare_parameter("leader_avoid_topic", "")
         # mode "avoid": while the leader's avoidance flag is set; "approach": from the moment the
@@ -468,7 +469,11 @@ class VShapeFollower(Node):
         self._obs_k = 0
         hold = float(self.get_parameter("leader_hold_scale").value)
         lat = str(self.get_parameter("leader_avoid_topic").value)
+        self._apf_hold_scale = 1.0
+        self._hold_after = float(self.get_parameter("leader_hold_after").value)
         if hold < 1.0 and lat:
+            layer = str(self.get_parameter("safety_layer").value)
+
             def _set_hold(on):
                 if self.leader_avoiding and not on:
                     self.leader_avoid_end = self._now_s()
@@ -512,8 +517,15 @@ class VShapeFollower(Node):
                 hd = float(self.get_parameter("leader_hold_dist").value)
                 if mode == "beside":
                     cond = lambda m: m.x < hd and 60.0 <= abs(m.y) <= 120.0          # noqa: E731
-                else:   # from facing the obstacle until it is abeam of the leader
+                elif layer == "cbf":
                     cond = lambda m: m.x < hd and abs(m.y) < 90.0                    # noqa: E731
+                else:
+                    def cond(m):
+                        # A zero z is a legacy report with only range and bearing.
+                        if m.z > 0.0:
+                            return m.z < hd
+                        return m.x < hd and abs(m.y) < 90.0
+
                 # source "leader": the formation leader only; "chain": the leader OR this
                 # follower's parent (a second-line follower also waits while the first-line
                 # follower ahead of it passes the obstacle)
@@ -531,17 +543,19 @@ class VShapeFollower(Node):
                     self.create_subscription(Vector3, tp, lambda m, tp=tp: _src_cb(tp, m), 10)
             else:
                 self.create_subscription(Bool, lat, lambda m: _set_hold(m.data), 10)
-            inner = self.cmd_pub.publish
-            after = float(self.get_parameter("leader_hold_after").value)
+            if layer == "apf":
+                self._apf_hold_scale = hold
+            else:
+                inner = self.cmd_pub.publish
 
-            def _held_publish(msg):
-                if self.leader_avoiding or self._now_s() - self.leader_avoid_end < after:
-                    out = Twist()
-                    out.linear.x = float(msg.linear.x) * hold
-                    out.angular.z = float(msg.angular.z)
-                    msg = out
-                inner(msg)
-            self.cmd_pub.publish = _held_publish
+                def _held_publish(msg):
+                    if self._hold_active():
+                        out = Twist()
+                        out.linear.x = float(msg.linear.x) * hold
+                        out.angular.z = float(msg.angular.z)
+                        msg = out
+                    inner(msg)
+                self.cmd_pub.publish = _held_publish
 
         side_val = float(self.get_parameter("side").value)
         side_str = "LEFT" if side_val > 0.0 else "RIGHT"
@@ -787,28 +801,11 @@ class VShapeFollower(Node):
     # --------------------------
     # Main control loop
     # --------------------------
+    def _hold_active(self):
+        return self.leader_avoiding or self._now_s() - self.leader_avoid_end < self._hold_after
+
     def _publish_obs_nearest(self):
-        """Nearest non-teammate LiDAR point: x = distance [m] (inf = none within 1.2 m),
-        y = bearing [deg]. Read by this follower's children (leader_hold_source:=chain)."""
-        from geometry_msgs.msg import Vector3
-        from lf_leader_ctrl.safety.cbf_qp import body_points
-        try:
-            mr = float(self.get_parameter("mate_radius").value)
-        except Exception:
-            mr = 0.25
-        try:
-            pts = body_points(getattr(self, "scan", None), 1.2, mates=list(self.mates.values()),
-                              pose=(float(self.x), float(self.y), float(self.th)), mate_radius=mr)
-        except Exception:
-            return
-        pts = [(ox, oy) for ox, oy, m in pts if not m]
-        msg = Vector3()
-        if pts:
-            ox, oy = min(pts, key=lambda p: p[0] ** 2 + p[1] ** 2)
-            msg.x, msg.y = math.hypot(ox, oy), math.degrees(math.atan2(oy, ox))
-        else:
-            msg.x, msg.y = float("inf"), 0.0
-        self._obs_pub.publish(msg)
+        self._obs_pub.publish(obstacle_report(self))
 
     def step(self):
         self._prune_mates()
@@ -1014,6 +1011,11 @@ class VShapeFollower(Node):
             self._converge_boost_active = True
             self._converge_boost_start_t = t
             self.get_logger().info("Avoidance ended — convergence boost activated")
+
+        # A parent hold slows formation tracking, including the tracking share
+        # of the blend. The local avoidance and escape speeds retain authority.
+        if self._apf_hold_scale < 1.0 and self._hold_active():
+            v_track *= self._apf_hold_scale
 
         # Blend tracking + avoidance
         v_cmd = v_track

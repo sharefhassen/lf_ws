@@ -13,7 +13,8 @@ solves, every control cycle, over a horizon of N steps (body frame, robot at the
 
 and applies u_0. The problem is solved with iLQR on the barrier-state-augmented system (Gauss-
 Newton: the cost on w_{k+1} enters through the barrier state's Jacobian), with projected (clamped)
-inputs, a feasibility-preserving line search (every predicted h_i must stay > 0) and warm starts.
+inputs and warm starts. Infeasible starts may improve during the line search. If none of the
+resulting plans is feasible, evaluate a turn in place and suppress forward motion.
 B vanishes beyond the influence distance (h_r), so the filter leaves the nominal command untouched
 when nothing is near -- unlike the APF, which reacts from 0.6 m.
 
@@ -123,14 +124,21 @@ class BaSFilter:
             if best is None or (hmin > 0) > (best[3] > 0) or ((hmin > 0) == (best[3] > 0) and J < best[2]):
                 best = (U, X, J, hmin, it)
         U, X, J, hmin, it = best
-        self.U = U
+        if not hmin > 0.0:
+            # The static scan model permits turning without translating. Prefer the
+            # detour direction, even if an infeasible optimizer iterate turned away.
+            turn = u_nom[1] if abs(u_nom[1]) > 1e-3 else U[0, 1]
+            U = np.zeros_like(U)
+            U[:, 1] = turn
+            _, hmin = self._cost(self._roll(U), U, u_nom, O)
+            # Already at/inside the margin: braking still takes precedence. Keep
+            # the nonpositive h_min visible and discard this infeasible warm start.
+        self.U = U if hmin > 0.0 else None
         self.idle = 0
         wm = float(np.mean(U[: max(3, self.N // 3), 1]))
         if self.side == 0.0 and abs(wm) > 0.05:
             self.side = 1.0 if wm > 0 else -1.0
         u0 = U[0]
-        if hmin <= 0.0 and float(np.min(np.einsum("ij,ij->i", O, O))) < self.ds2:
-            u0 = np.array([0.0, u0[1]])                     # already inside the margin: only turn
         active = bool(np.abs(u0 - u_nom).max() > 1e-3)
         self.w_prev = float(u0[1])
         return u0, {"active": active, "h_min": hmin, "iters": it}
@@ -171,7 +179,7 @@ class BaSFilter:
                 Vx = Qx + K[k].T @ Quu @ kff[k] + K[k].T @ Qu + Qux.T @ kff[k]
                 Vxx = Qxx + K[k].T @ Quu @ K[k] + K[k].T @ Qux + Qux.T @ K[k]
                 Vxx = 0.5 * (Vxx + Vxx.T)
-            # forward pass with line search; keep every predicted state safe
+            # Keep feasible plans feasible and allow infeasible starts to improve.
             improved = False
             for a in (1.0, 0.5, 0.25, 0.1, 0.03):
                 Xn = np.zeros_like(X); Un = np.zeros_like(U)
