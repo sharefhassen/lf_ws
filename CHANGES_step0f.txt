@@ -1,0 +1,10 @@
+Step 0f -- actuator lag investigation (2026-12-11)
+Unzip over your home folder:  cd ~ && unzip -o lf_ws_step0f.zip
+Then:  cd ~/lf_ws && colcon build --packages-select lf_leader_ctrl && source install/setup.bash
+
+controllers/ptsmc_controller.py  optional boundary layers phi1 [m], phi2 [rad] (0 = frozen law)
+followers/vshape_follower.py     smc_phi1, smc_phi2 parameters (default 0)
+launch/formation_n.launch.py     smc_phi1/smc_phi2 args; spawn_only:=true (robots, no controllers)
+tools/actuator_test/step_test.py measure cmd vs odom twist in Gazebo
+tools/actuator_test/fit_plant.py fit delay / time constant / rate limit
+tools/sim_check/sim.py           plant model (ideal | gazebo | custom) for the stand-in

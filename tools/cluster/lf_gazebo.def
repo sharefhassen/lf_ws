@@ -1,0 +1,26 @@
+Bootstrap: docker
+From: osrf/ros:humble-desktop-full
+
+# Apptainer image for headless Gazebo Classic runs of lf_ws on the KFUPM HPC cluster.
+# Build on your laptop (needs internet and root/fakeroot):
+#   apptainer build --fakeroot lf_gazebo.sif lf_gazebo.def
+# The package itself is NOT baked in: lf_ws is built on the cluster against this image,
+# so code changes need no image rebuild.
+
+%post
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get update
+    apt-get install -y --no-install-recommends \
+        ros-humble-gazebo-ros-pkgs ros-humble-turtlebot3 ros-humble-turtlebot3-msgs \
+        ros-humble-turtlebot3-gazebo ros-humble-turtlebot3-description \
+        python3-colcon-common-extensions python3-pandas python3-matplotlib python3-scipy \
+        python3-numpy psmisc procps
+    rm -rf /var/lib/apt/lists/*
+
+%environment
+    export TURTLEBOT3_MODEL=burger
+    export GAZEBO_MODEL_DATABASE_URI=""        # compute nodes have no internet
+    export PYTHONUNBUFFERED=1
+
+%labels
+    Purpose lf_ws Gazebo batch runs (ROS 2 Humble, Gazebo Classic 11, TurtleBot3)

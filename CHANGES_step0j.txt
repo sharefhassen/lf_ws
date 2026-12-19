@@ -1,0 +1,14 @@
+step 0j (2026-12-12) -- PTSMC heading-surface option (default unchanged)
+
+Finding: with s2 = e_theta, PTSMC's predefined-time guarantee holds for s2 but not for the station
+error: holding e_theta at 0 blocks the turn needed to remove lateral error. Even on an ideal plant
+(no delay/lag/saturation) a smaller T2 converges SLOWER (V N4: T=4 -> 25-28 s, T=20 -> 16-17 s).
+
+New launch args (formation_n): smc_surface = heading (default, frozen) | lateral | lateral_r, smc_ks.
+  lateral:   s2 = e_th + atan(ks*v_r*e_y) in both kth term and R2 -> fast convergence but
+             delay margin drops (0.4-0.45 s) and obstacle runs degrade badly. Rejected.
+  lateral_r: same s2 in the reaching term R2 only (nominal kth*e_th kept).
+             Stand-in, ks=50: convergence 26 -> 12-14 s, T ordering now correct (smaller T faster),
+             delay margin >= 0.6 s (unchanged), obstacle RMS ~ unchanged.
+Default 'heading' is byte-for-byte the frozen law, so phase1b results are unaffected.
+DO NOT install while the phase1b matrix is running.

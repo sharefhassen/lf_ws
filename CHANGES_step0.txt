@@ -1,0 +1,23 @@
+Step 0 -- N-agent generalisation (2026-12-10)
+Unzip over your home folder:  cd ~ && unzip -o lf_ws_step0.zip
+Then:  cd ~/lf_ws && colcon build --packages-select lf_leader_ctrl && source install/setup.bash
+
+NEW
+  src/lf_leader_ctrl/launch/formation_n.launch.py          one launch for 1 leader + N followers
+  src/lf_leader_ctrl/lf_leader_ctrl/common/formation.py    formation tables (V/row/column, star/chain)
+  src/lf_leader_ctrl/lf_leader_ctrl/common/benchmark.py    curves, feasibility sizing, world generator
+  src/lf_leader_ctrl/lf_leader_ctrl/leaders/formation_leader.py   curve-agnostic leader (subclass of frozen leader)
+  src/lf_leader_ctrl/README.md                             package documentation (section 8 = this step)
+  tools/sim_check/                                         ROS-free stand-in simulator for quick checks
+  .gitignore
+
+CHANGED (backward compatible: Set B launch files behave exactly as before)
+  src/lf_leader_ctrl/setup.py                     find_packages(); formation_leader entry point
+  src/lf_leader_ctrl/launch/formation_world.launch.py   gui:=false option (headless); default unchanged
+  .../followers/vshape_follower.py                teammate-aware APF; OFF unless n_robots > 0
+  .../evaluation/performance_logger.py            n_followers / extended / tag; N=2 header unchanged
+  .../evaluation/performance_plotter.py           any N, --world, --save, safety summary
+  .../evaluation/settling_time_analyzer.py        any N, formation summary, inter-robot separation
+
+UNTOUCHED
+  controllers/ (NKF, PTSMC), lemniscate_leader.py, all Set B launch files, worlds/formation_world.world

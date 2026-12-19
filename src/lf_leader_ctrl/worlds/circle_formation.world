@@ -1,0 +1,70 @@
+<?xml version="1.0" ?>
+<sdf version="1.6">
+  <world name="vshape_world">
+    <include>
+      <uri>model://ground_plane</uri>
+    </include>
+    <include>
+      <uri>model://sun</uri>
+    </include>
+
+
+
+    <!-- obs_1 : adjust pose as needed -->
+    <model name="obs_1">
+      <static>true</static>
+      <pose>1.9 1.9 0 0 0 0</pose>
+      <link name="link">
+        <collision name="col">
+          <geometry><cylinder><radius>0.15</radius><length>0.6</length></cylinder></geometry>
+        </collision>
+        <visual name="vis">
+          <geometry><cylinder><radius>0.15</radius><length>0.6</length></cylinder></geometry>
+        </visual>
+      </link>
+    </model>
+
+    <!-- obs_2 : adjust pose as needed -->
+    <model name="obs_2">
+      <static>true</static>
+      <pose>-2.95 2.95 0 0 0 0</pose>
+      <link name="link">
+        <collision name="col">
+          <geometry><cylinder><radius>0.15</radius><length>0.6</length></cylinder></geometry>
+        </collision>
+        <visual name="vis">
+          <geometry><cylinder><radius>0.15</radius><length>0.6</length></cylinder></geometry>
+        </visual>
+      </link>
+    </model>
+
+    <!-- obs_3 -->
+    <model name="obs_3">
+      <static>true</static>
+      <pose>-3.4 -3.4 0 0 0 0</pose>
+      <link name="link">
+        <collision name="col">
+          <geometry><cylinder><radius>0.15</radius><length>0.6</length></cylinder></geometry>
+        </collision>
+        <visual name="vis">
+          <geometry><cylinder><radius>0.15</radius><length>0.6</length></cylinder></geometry>
+        </visual>
+      </link>
+    </model>
+
+    <!-- obs_4 -->
+    <model name="obs_4">
+      <static>true</static>
+      <pose>2.95 -2.95 0 0 0 0</pose>
+      <link name="link">
+        <collision name="col">
+          <geometry><cylinder><radius>0.15</radius><length>0.6</length></cylinder></geometry>
+        </collision>
+        <visual name="vis">
+          <geometry><cylinder><radius>0.15</radius><length>0.6</length></cylinder></geometry>
+        </visual>
+      </link>
+    </model>
+
+  </world>
+</sdf>

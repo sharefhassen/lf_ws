@@ -1,0 +1,11 @@
+Step 0g -- final Phase 1 settings after the actuator measurement (2026-12-11)
+Unzip over your home folder:  cd ~ && unzip -o lf_ws_step0g.zip
+Then:  cd ~/lf_ws && colcon build --packages-select lf_leader_ctrl && source install/setup.bash
+
+followers/vshape_follower.py     twist_stamp: header | receipt (parent velocity from message stamps)
+launch/formation_n.launch.py     new defaults: deadband 0, smc_phi=(0.02, 0.05), smc_T2=10,
+                                 twist_stamp=header, obstacles=offset; preset:=setb unchanged
+common/benchmark.py              obstacle preset "offset" (Set B style)
+tools/run_matrix.sh              OBSTS="none offset lag"
+tools/sim_check/sim.py           measured "gazebo" plant, noise option, follower overrides
+README.md                        section 11

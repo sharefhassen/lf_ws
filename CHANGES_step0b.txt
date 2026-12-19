@@ -1,0 +1,11 @@
+Step 0b -- batch running (2026-12-10)
+Unzip over your home folder:  cd ~ && unzip -o lf_ws_step0b.zip
+Then:  cd ~/lf_ws && colcon build --packages-select lf_leader_ctrl && source install/setup.bash
+
+CHANGED
+  launch/formation_n.launch.py              duration:=<sim s> auto-stops the whole launch; results_dir:=<dir>
+  evaluation/performance_logger.py          duration_s: counts sim time from when ALL robots have odometry
+  evaluation/settling_time_analyzer.py      skips pre-odometry rows (same edit you made by hand)
+  tools/sim_check/fakeros.py                stubs for the new launch actions
+NEW
+  tools/run_matrix.sh                       headless batch runner, resumable, one folder per cell

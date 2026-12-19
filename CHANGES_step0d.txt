@@ -1,0 +1,17 @@
+Step 0d -- option (b): velocity heading reference (2026-12-11)
+Unzip over your home folder:  cd ~ && unzip -o lf_ws_step0d.zip
+Then:  cd ~/lf_ws && colcon build --packages-select lf_leader_ctrl && source install/setup.bash
+
+controllers/base_controller.py   station_velocity(), heading_offset() helpers
+controllers/nkf_controller.py    heading_ref option (default "parent" = frozen)
+controllers/ptsmc_controller.py  heading_ref option; v_ff as projection of station velocity in velocity mode
+leaders/formation_leader.py      publishes /lf_leader/ref_twist (path reference v_d, w_d)
+followers/vshape_follower.py     heading_ref, leader_twist_source, leader_ref_topic; republishes
+                                 /lf_follower_<i>/ref_twist for chain children
+launch/formation_n.launch.py     heading_ref:=velocity (default), twist_source:=estimate (default);
+                                 preset:=setb forces the frozen parent/estimate path
+README.md                        section 9
+tools/sim_check/option_b_check.py   frozen vs (b) comparison in the stand-in
+
+Frozen behaviour: every new parameter defaults to the Set B law inside the nodes;
+only formation_n.launch.py selects the velocity reference.

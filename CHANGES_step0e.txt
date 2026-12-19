@@ -1,0 +1,5 @@
+Step 0e -- deadband (2026-12-11)
+Unzip over your home folder:  cd ~ && unzip -o lf_ws_step0e.zip   (no rebuild needed for the launch
+file if you built with --symlink-install; otherwise rebuild as usual)
+launch/formation_n.launch.py   deadband:=<m>, default 0.03 (preset:=setb keeps 0.10)
+README.md                      section 10

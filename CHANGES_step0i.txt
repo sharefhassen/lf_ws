@@ -1,0 +1,20 @@
+step 0i (2026-12-12) -- heading-loop delay margin
+
+Problem: Phase 1 outliers (none/V N4 PTSMC, none/V N7 PTSMC, offset/V N5 NKF, lag/V N4 NKF)
+recur in fresh, clean runs (1/4 .. 3/4 of repeats). Not stale processes (no duplicate cmd_vel
+publishers). Cause: heading loops tolerated only ~0.25-0.3 s total loop delay (measured plant
+0.10 s); Gazebo load spikes tip a robot into a self-sustaining saturated-turn limit cycle.
+
+Change (formation_n.launch.py defaults only; preset:=setb unchanged, verified identical):
+  follower gains (shared NKF/PTSMC)  kx 1.4  ky 4.5 -> 3.0  kth 3.5 -> 1.5
+  PTSMC heading boundary layer       smc_phi2 0.05 -> 0.15 rad
+  leader heading gains               ky 6.5 -> 3.0  kth 6.0 -> 2.0
+  all exposed as launch args: kx ky kth leader_ky leader_kth
+
+Stand-in (gazebo plant + extra delay on one robot, heading kick 1.2 rad):
+  leader old: limit cycle at >= 0.3 s total delay; new: stable at 0.6 s
+  follower PTSMC old: cycle at >= 0.4 s; new: stable at 0.6 s
+  follower NKF old: cycle at >= 0.4 s; new: stable at 0.6 s
+Nominal performance unchanged: NKF 0.064-0.076 m (v_L/k_x floor), PTSMC 0.000-0.003 m.
+
+Phase 1 must be re-run in full (leader change touches every cell): results/phase1b.

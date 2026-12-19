@@ -1,0 +1,6 @@
+step 0m (2026-12-15) -- full package sync: everything since step 0j in one drop-in
+  0k leader teammate-aware APF (default on)          0l PTSMC feedforward gate (ff_gate, default off)
+  safety layers: safety:=apf (default) | cbf (CBF-QP filter) | bas (barrier-state predictive filter)
+  Phase 2 modules: common/roles.py, common/fault_detect.py; tools/sim_check/sim_faults.py
+  tools/cluster: Apptainer image + isolated SLURM Gazebo array; tools/replay_video.py
+Defaults are unchanged, so earlier commands reproduce earlier runs.

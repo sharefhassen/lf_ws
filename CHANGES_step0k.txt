@@ -1,0 +1,12 @@
+step 0k (2026-12-13) -- leader APF made teammate-aware (launch default on)
+
+Phase1b offset outliers (V N4 NKF: RMS 0.73 m, obstacle clearance 0.08 m; row N7 PTSMC: RMS 0.76 m,
+all robots saturated 50-80 % during obstacle passes): the leader saturated mostly while a FOLLOWER
+was inside its LiDAR front sector (31 % / 70 % of its saturated samples, vs 19 % / 26 % for an
+obstacle). Followers already ignored teammates beyond apf_d0_mate = 0.45 m; the leader did not.
+
+Change: formation_leader filters LiDAR returns within mate_radius of a follower unless closer than
+apf_d0_mate (same rule as followers). Launch arg leader_teammate_aware (default true; false =
+phase1b behaviour; preset:=setb unchanged). The stand-in does not reproduce the outliers, so the
+fix is tested in Gazebo: 3 repeats of each outlier cell with and without it.
+Also includes tools/replay_video.py.

@@ -1,0 +1,16 @@
+Step 0c (2026-12-11)
+Unzip over your home folder:  cd ~ && unzip -o lf_ws_step0c.zip
+Then:  cd ~/lf_ws && colcon build --packages-select lf_leader_ctrl && source install/setup.bash
+
+evaluation/settling_time_analyzer.py
+  * Settling time = standard definition: error stays < 0.20 m until the END of the run
+    (final in-band stretch >= 30 s), else NOT SETTLED. The Set B definition is still
+    printed as "First entry (Set B)".
+  * Initial error: skips rows before each follower's first error message.
+  * New line: steady-state error (mean of the last 60 s).
+launch/formation_n.launch.py
+  * spawn_lag:=<m>: every follower starts <m> behind its station w.r.t. its own
+    reference robot (star and chain), spacing only grows, no spawn overlaps.
+tools/run_matrix.sh
+  * New scenario "lag" (no obstacles, spawn_lag 0.8 m) for settling/convergence.
+    Default OBSTS="none path lag" -> 108 runs.

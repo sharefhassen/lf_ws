@@ -1,0 +1,5 @@
+leader  baseline       nominal rms=0.002 | d=0.4s rms=0.545 sat=66% | d=0.5s rms=0.551 sat=73%
+leader  slew6          nominal rms=0.002 | d=0.4s rms=0.545 sat=66% | d=0.5s rms=0.551 sat=73%
+leader  gains4         nominal rms=0.002 | d=0.4s rms=0.511 sat=48% | d=0.5s rms=0.544 sat=58%
+leader  gains4+slew6   nominal rms=0.002 | d=0.4s rms=0.511 sat=48% | d=0.5s rms=0.544 sat=58%
+leader  gains3+slew6   nominal rms=0.002 | d=0.4s rms=0.149 sat= 0% | d=0.5s rms=0.515 sat=41%
