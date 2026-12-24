@@ -9,7 +9,7 @@ CTRL=${CTRL:-nkf}; N=${N:-4}
 TRAJS=${TRAJS:-"circle bernoulli"}; SHAPES=${SHAPES:-"v column row"}
 OBSTS=${OBSTS:-"none path lanes"};  LAYERS=${LAYERS:-"apf cbf bas"}
 OUT=~/lf_videos/$CTRL; mkdir -p "$OUT"
-cd ~/lf_ws && source install/setup.bash && export TURTLEBOT3_MODEL=burger
+cd ~/lf_ws && set +u && source install/setup.bash && set -u && export TURTLEBOT3_MODEL=burger
 CAP="leader_hold:=0.3 leader_hold_mode:=approach leader_hold_source:=leader"
 layer_args() {
   case $1 in
