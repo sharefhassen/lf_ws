@@ -4,7 +4,6 @@
 # optional: TRAJS="circle bernoulli" SHAPES="v column row" OBSTS="none path lanes" LAYERS="apf cbf bas" N=4
 #   none  = free space; path = obstacles in front of the leader; lanes = obstacles in the follower lanes
 #   circle R = 4.5 m (300 s); lemniscate of Bernoulli a = 13 m (feasible for every shape, N = 1-7; 720 s)
-set -u
 CTRL=${CTRL:-nkf}; N=${N:-4}
 TRAJS=${TRAJS:-"circle bernoulli"}; SHAPES=${SHAPES:-"v column row"}
 OBSTS=${OBSTS:-"none path lanes"};  LAYERS=${LAYERS:-"apf cbf bas"}
