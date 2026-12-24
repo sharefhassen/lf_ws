@@ -150,9 +150,25 @@ OBSTACLE_PRESETS = {                       # (phase s, lateral offset n [m], +n 
     # so the leader deflects instead of meeting each one head-on
     "offset": [(0.25 * math.pi, 0.4), (0.75 * math.pi, -0.4),
                (1.25 * math.pi, 0.4), (1.75 * math.pi, -0.4)],
-    # Follower-only conflicts: in the left lane, then the right lane
-    "lanes": [(0.5 * math.pi, 0.8), (1.5 * math.pi, -0.8)],
+    # Follower-only conflicts (2026-12-24): one obstacle in each follower lane, |n| = 0.8, 1.6,
+    # 2.4 m (levels 1-3, both sides), spread around the lap; the leader path stays clear
+    "lanes": [(math.pi / 6, 0.8), (math.pi / 2, -0.8), (5 * math.pi / 6, 1.6),
+              (7 * math.pi / 6, -1.6), (1.5 * math.pi, 2.4), (11 * math.pi / 6, -2.4)],
 }
+
+# Curve-specific layouts where the generic phases do not work. On the lemniscate of Bernoulli
+# s = pi/2 and 3pi/2 are the crossing, where a lane obstacle would sit on the other branch of the
+# leader path; the lane obstacles go on the lobes instead (checked: each obstacle is exactly |n|
+# from the leader path, >= 5 m from any other obstacle, for a = 13 m).
+CURVE_PRESETS = {
+    ("bernoulli", "lanes"): [(-0.55, 0.8), (0.0, -0.8), (0.55, 1.6),
+                             (math.pi - 0.55, -1.6), (math.pi, 2.4), (math.pi + 0.55, -2.4)],
+}
+
+
+def obstacle_placements(preset, curve):
+    """(phase, lateral offset) list for an obstacle preset on a given curve."""
+    return CURVE_PRESETS.get((curve, preset), OBSTACLE_PRESETS[preset])
 
 
 def obstacles_on_path(curve, size, placements, radius=0.15, cx=0.0, cy=0.0):

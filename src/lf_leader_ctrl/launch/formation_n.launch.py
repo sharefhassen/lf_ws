@@ -27,6 +27,8 @@ Arguments (all optional)
   obstacles        offset | path | lanes | none | setb   (offset)
                    offset = near the path, alternating sides (Set B style);
                    path = exactly on the leader path (head-on APF stress test)
+                   lanes = one obstacle in each follower lane (0.8 / 1.6 / 2.4 m, both sides),
+                   leader path clear
   controller_type  nkf | ptsmc                       (nkf)
   heading_ref      velocity | parent                 (velocity)  theta_d along the station velocity,
                    or the frozen Set B law theta_d = parent heading
@@ -120,7 +122,7 @@ from launch_ros.actions import Node, PushRosNamespace
 
 from lf_leader_ctrl.common.formation import (formation_table, nominal_poses,
                                              check_geometry, parent_pose_topic)
-from lf_leader_ctrl.common.benchmark import (design, evaluate, start_poses, OBSTACLE_PRESETS,
+from lf_leader_ctrl.common.benchmark import (design, evaluate, start_poses, OBSTACLE_PRESETS, obstacle_placements,
                                              obstacles_on_path, write_world)
 
 ARGS = {
@@ -270,7 +272,7 @@ def _setup(context):
         if a["obstacles"] not in OBSTACLE_PRESETS:
             raise RuntimeError(f"Unknown obstacles preset '{a['obstacles']}' "
                                f"({' | '.join(list(OBSTACLE_PRESETS) + ['setb'])})")
-        obs = obstacles_on_path(curve, size, OBSTACLE_PRESETS[a["obstacles"]])
+        obs = obstacles_on_path(curve, size, obstacle_placements(a["obstacles"], curve))
         world = os.path.join(tempfile.gettempdir(),
                              f"lf_{curve}_{size}_{a['obstacles']}.world")
         write_world(world, obs)

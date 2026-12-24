@@ -32,7 +32,7 @@ import pandas as pd
 HERE = os.path.dirname(os.path.abspath(__file__))
 PKG = os.path.normpath(os.path.join(HERE, "..", "src", "lf_leader_ctrl"))
 sys.path.insert(0, PKG)
-from lf_leader_ctrl.common.benchmark import OBSTACLE_PRESETS, obstacles_on_path  # noqa: E402
+from lf_leader_ctrl.common.benchmark import OBSTACLE_PRESETS, obstacles_on_path, obstacle_placements  # noqa: E402
 
 THRESH, HOLD, MIN_TAIL, LATE = 0.20, 5.0, 30.0, 60.0
 R_ROBOT = 0.105                       # TurtleBot3 Burger footprint radius
@@ -89,7 +89,7 @@ def run_obstacles(cell_dir):
     size = float(size.group(1)) if size else 4.5
     if preset not in OBSTACLE_PRESETS:
         return []
-    return obstacles_on_path(curve, size, OBSTACLE_PRESETS[preset])
+    return obstacles_on_path(curve, size, obstacle_placements(preset, curve))
 
 
 def metrics(csv_path, cell_dir):
