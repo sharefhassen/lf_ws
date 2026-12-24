@@ -261,7 +261,11 @@ class FormationSupervisor(Node):
         wall = time.monotonic()
         cmd = {b: (c[0], c[1]) for b, c in self.cmd_ctrl.items()}
         fresh = {b: (c[2] > 0 and wall - c[2] < 0.5 and b not in self.restarting) for b, c in self.cmd_ctrl.items()}
-        self.core.step(t, dict(self.pose), cmd, dict(self.twist), cmd_fresh=fresh, lead_ref=self.lead_ref)
+        try:
+            self.core.step(t, dict(self.pose), cmd, dict(self.twist), cmd_fresh=fresh, lead_ref=self.lead_ref)
+        except Exception:                                # never lose the run to a bookkeeping error
+            import traceback
+            self.get_logger().error("[supervisor] step failed:\n" + traceback.format_exc())
         while self._n_ev < len(self.core.events):          # log events as they happen
             self.get_logger().info(f"[supervisor] event {self.core.events[self._n_ev]}")
             self._n_ev += 1

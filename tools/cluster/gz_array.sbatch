@@ -12,8 +12,8 @@
 # %48 = at most 48 runs at once (192 cores, under the 256-core fair-use limit).
 module purge
 module load apptainer/1.3.6
-SIF=${SIF:-/project/$USER/containers/lf_gazebo.sif}
+SIF=${SIF:-/project/$USER/containers/lf_gazebo_sbx}   # sandbox: compute nodes cannot mount .sif
 echo "task $SLURM_ARRAY_TASK_ID on $(hostname) $(date)"
 apptainer exec --cleanenv --bind /project/$USER,/tmp \
-  --env USER=$USER,SLURM_JOB_ID=$SLURM_JOB_ID \
+  --env USER=$USER,SLURM_JOB_ID=$SLURM_JOB_ID,DURATION=${DURATION:-300} \
   "$SIF" bash /project/$USER/lf_ws/tools/cluster/run_cell.sh "$CELLS" "$SLURM_ARRAY_TASK_ID"

@@ -14,7 +14,7 @@ from lf_leader_ctrl.common.benchmark import OBSTACLE_PRESETS, obstacles_on_path
 
 
 def summarize(path):
-    data = np.atleast_1d(np.genfromtxt(str(path), delimiter=",", names=True))
+    data = np.atleast_1d(np.genfromtxt(path, delimiter=",", names=True))
     robots = ["leader", "robot1", "robot2", "robot3", "robot4"]
     xy = np.stack([np.column_stack((data[r + "_x"], data[r + "_y"])) for r in robots])
     errors = np.stack([data[r + "_error"] for r in robots[1:]])

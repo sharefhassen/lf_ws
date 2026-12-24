@@ -89,6 +89,8 @@ Arguments (all optional)
                    beside (bearing 60-120 deg) |
                    detour (from facing the obstacle until it is behind AND the leader is back within
                    0.15 m of its reference: the wait adapts to each safety layer)  (avoid)
+  bas_infeasible   BaS when no plan stays outside the margin: turn (turn in place, default) |
+                   legacy (keep the best plan, stop only inside the margin)  ("" = turn)
   leader_hold_source leader | chain (also wait while the parent follower passes an obstacle;
                    approach/beside modes)  (leader)
   leader_hold_after [s] keep holding this long after the condition ends  (2.0)
@@ -134,7 +136,7 @@ ARGS = {
     "twist_stamp": "header",
     "vmax": "0.2", "wmax": "1.5",
     "spawn_jitter": "0.1", "spawn_lag": "0.0", "seed": "0",
-    "faults": "", "policy": "hungarian", "hb_timeout": "0.5", "handover": "staged", "safety_margin": "", "apf_d_stop": "", "apf_d_safe": "", "detour": "false", "leader_hold": "", "leader_hold_mode": "avoid", "leader_hold_after": "2.0", "leader_hold_source": "leader",
+    "faults": "", "policy": "hungarian", "hb_timeout": "0.5", "handover": "staged", "safety_margin": "", "apf_d_stop": "", "apf_d_safe": "", "detour": "false", "leader_hold": "", "leader_hold_mode": "avoid", "leader_hold_after": "2.0", "leader_hold_source": "leader", "bas_infeasible": "",
     "on_infeasible": "error", "gui": "true",
     "log": "true", "log_tag": "", "duration": "0", "results_dir": "~/lf_ws/results",
     "preset": "none", "spawn_only": "false",
@@ -360,6 +362,11 @@ def _setup(context):
         for prm in [leader_params] + list(follower_params.values()):
             prm["detour_enable"] = True
         actions.append(LogInfo(msg="[formation_n] detour guidance on (CBF/BaS)"))
+
+    if a["bas_infeasible"].strip():
+        for prm in [leader_params] + list(follower_params.values()):
+            prm["bas_infeasible"] = a["bas_infeasible"].strip()
+        actions.append(LogInfo(msg=f"[formation_n] bas_infeasible={a['bas_infeasible']}"))
 
     if a["leader_hold"].strip():
         lat = parent_pose_topic(0).rsplit("/", 1)[0] + "/apf/avoiding"

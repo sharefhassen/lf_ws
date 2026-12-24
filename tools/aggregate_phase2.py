@@ -32,6 +32,27 @@ for f in sorted(glob.glob(os.path.join(a.root, f"{a.prefix}_*", "*", "*", "*", "
         if k not in ("events", "policy", "tag"):
             r[k] = v
     r["n_reassign"] = sum(1 for e in d["events"] if e[1] == "reassign")
+    # recovery = first time after the last role change from which the error stays < 0.20 m for
+    # 30 s (the supervisor's own recovery_s needs it to stay low to the END of the run, which the
+    # lap-2 pass of the dead robot breaks in 2-lap runs)
+    tr = f.replace("_metrics.json", "_trace.csv")
+    try:
+        T = pd.read_csv(tr)
+        flt = [e[0] for e in d["events"] if str(e[1]).startswith("fault")]
+        chg = [e[0] for e in d["events"] if e[1] in ("reassign", "handover_start") or str(e[1]).startswith("fault")]
+        if flt:
+            t_last, rec = max(chg), None
+            tt, em = T.t.values, T.err_max.fillna(9.0).values
+            for k in range(len(tt)):
+                if tt[k] < t_last:
+                    continue
+                win = (tt >= tt[k]) & (tt <= tt[k] + 30.0)
+                if tt[-1] - tt[k] >= 30.0 and (em[win] < 0.20).all():
+                    rec = round(float(tt[k] - min(flt)), 1)
+                    break
+            r["recovery30_s"] = rec
+    except Exception:
+        r["recovery30_s"] = None
     rows.append(r)
 df = pd.DataFrame(rows)
 df.to_csv(os.path.join(out, "runs.csv"), index=False)
@@ -42,7 +63,7 @@ if len(df):
           "< 0.20 m (no orphans)\n"]
     for obst, g in df.groupby("obst"):
         agg = g.groupby(["scen", "policy", "handover", "ctrl"]).agg(
-            runs=("mission_ok", "size"), mission_ok=("mission_ok", "mean"), recovery_med=("recovery_s", "median"),
+            runs=("mission_ok", "size"), mission_ok=("mission_ok", "mean"), recovery_med=("recovery30_s", "median"),
             peak_med=("peak_err_after_fault_m", "median"), min_sep=("min_sep_after_fault_m", "min"),
             collisions=("collision", "sum"), rms60_med=("rms_last60_m", "median"),
             dist_failed_min=("min_dist_to_failed_m", "min"), handover_med=("handover_s", "median")).reset_index()

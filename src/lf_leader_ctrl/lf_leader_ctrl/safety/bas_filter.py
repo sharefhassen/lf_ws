@@ -36,6 +36,9 @@ class BaSFilter:
         self.ds2 = d_safe ** 2
         self.hr = d_influence ** 2 - d_safe ** 2           # h at the influence distance
         self.q_w, self.R = q_w, np.diag([r_v, r_w])
+        ew, e4 = np.array([0.0, 1.0]), np.array([0.0, 0.0, 0.0, 1.0])
+        self._Eww, self._E44, self._Ewe4 = np.outer(ew, ew), np.outer(e4, e4), np.outer(ew, e4)
+        self._D = np.diag([1.0, 1.0, 0.0, 0.0])
         self.iters = iters
         self.q_p = q_p                                      # stay near the nominal path (progress)
         self.U = None                                       # warm start (N x 2)
@@ -73,18 +76,32 @@ class BaSFilter:
         grad[:2] = np.sum((-1.0 / hh ** 2)[:, None] * 2.0 * d[act], axis=0)
         return beta, grad, hmin
 
+    def _barrier_all(self, Xs, O):
+        """Vectorised _barrier over the states Xs (M, 4) -> beta (M,), grad (M, 4), h_min (M,).
+        Same arithmetic as _barrier, one numpy call instead of M Python calls (2026-12-19)."""
+        M = len(Xs)
+        if len(O) == 0:
+            return np.zeros(M), np.zeros((M, 4)), np.full(M, float("inf"))
+        d = Xs[:, None, :2] - O[None, :, :]                 # (M, K, 2)
+        h = np.einsum("mki,mki->mk", d, d) - self.ds2
+        hmin = h.min(axis=1)
+        act = h < self.hr
+        hh = np.where(act, np.maximum(h, 1e-6), 1.0)
+        beta = np.where(act, 1.0 / hh - 1.0 / self.hr, 0.0).sum(axis=1)
+        gw = np.where(act, -1.0 / hh ** 2, 0.0)
+        grad = np.zeros((M, 4))
+        grad[:, :2] = np.einsum("mk,mki->mi", gw, 2.0 * d)
+        return beta, grad, hmin
+
     def _cost(self, X, U, u_nom, O):
-        c, hmin = 0.0, float("inf")
-        for k in range(self.N):
-            du = U[k] - u_nom
-            c += du @ self.R @ du
-            c += self.r_dw * (U[k][1] - X[k][3]) ** 2
-            ep = X[k + 1][:2] - self.Xref[k + 1][:2]
-            c += self.q_p * (ep @ ep)
-            b, _, hm = self._barrier(X[k + 1], O)
-            c += self.q_w * b * b
-            hmin = min(hmin, hm)
-        return c, hmin
+        du = U - u_nom
+        c = float(np.einsum("ki,ij,kj->", du, self.R, du))
+        c += self.r_dw * float(np.sum((U[:, 1] - X[:-1, 3]) ** 2))
+        ep = X[1:, :2] - self.Xref[1:, :2]
+        c += self.q_p * float(np.sum(ep * ep))
+        b, _, hm = self._barrier_all(X[1:], O)
+        c += self.q_w * float(np.sum(b * b))
+        return c, float(hm.min()) if len(hm) else float("inf")
 
     def _clamp(self, u):
         return np.array([min(max(u[0], 0.0), self.vmax), min(max(u[1], -self.wmax), self.wmax)])
@@ -95,6 +112,11 @@ class BaSFilter:
         path ahead). Without it the reference is where the nominal command would drive."""
         u_nom = self._clamp(np.asarray(u_nom, float))
         O = np.array([(ox, oy) for ox, oy, _ in pts], float).reshape(-1, 2)
+        if getattr(self, "thin", 0.0) > 0.0 and len(O) > 1:
+            # keep one LiDAR point per thin x thin cell (neighbouring beams of one obstacle are
+            # ~1 cm apart at 0.5 m; the barrier changes little, the cost per point a lot)
+            _, idx = np.unique(np.round(O / self.thin).astype(np.int64), axis=0, return_index=True)
+            O = O[np.sort(idx)]
         Unom = np.tile(u_nom, (self.N, 1))
         self.Xref = self._roll(Unom)                        # where the nominal command would go
         if ref_xy is not None:
@@ -124,6 +146,19 @@ class BaSFilter:
             if best is None or (hmin > 0) > (best[3] > 0) or ((hmin > 0) == (best[3] > 0) and J < best[2]):
                 best = (U, X, J, hmin, it)
         U, X, J, hmin, it = best
+        if not hmin > 0.0 and getattr(self, "infeasible", "turn") == "legacy":
+            # legacy (2026-12-18): keep the best infeasible plan; only stop translating once
+            # the robot is already inside the margin
+            self.U = U
+            self.idle = 0
+            wm = float(np.mean(U[: max(3, self.N // 3), 1]))
+            if self.side == 0.0 and abs(wm) > 0.05:
+                self.side = 1.0 if wm > 0 else -1.0
+            u0 = U[0]
+            if float(np.min(np.einsum("ij,ij->i", O, O))) < self.ds2:
+                u0 = np.array([0.0, u0[1]])
+            self.w_prev = float(u0[1])
+            return u0, {"active": bool(np.abs(u0 - u_nom).max() > 1e-3), "h_min": hmin, "iters": it}
         if not hmin > 0.0:
             # The static scan model permits turning without translating. Prefer the
             # detour direction, even if an infeasible optimizer iterate turned away.
@@ -152,32 +187,40 @@ class BaSFilter:
             # backward pass (Gauss-Newton on the barrier state)
             Vx, Vxx = np.zeros(4), np.zeros((4, 4))
             K = np.zeros((self.N, 2, 4)); kff = np.zeros((self.N, 2))
+            bb, gg, _ = self._barrier_all(X[1:], O)
+            # same arithmetic as before, with the constant matrices built once and the 2x2
+            # inverse in closed form (2026-12-19)
+            D2 = 2.0 * self.q_p * self._D; R2 = 2.0 * self.R
+            Quu0 = R2 + 1e-6 * np.eye(2) + 2.0 * self.r_dw * self._Eww
+            Qxx0 = 2.0 * self.r_dw * self._E44; Qux0 = 2.0 * self.r_dw * self._Ewe4
+            A = np.eye(4); A[3, 3] = 0.0
+            B = np.zeros((4, 2)); B[2, 1] = self.dt; B[3, 1] = 1.0
+            EP = X[1:] - self.Xref[1:]
             for k in reversed(range(self.N)):
                 x, u = X[k], U[k]
-                b, gb, _ = self._barrier(X[k + 1], O)
-                lx1 = 2.0 * self.q_w * b * gb               # cost on w_{k+1} = beta(x_{k+1})
-                lxx1 = 2.0 * self.q_w * np.outer(gb, gb)
-                ep = X[k + 1] - self.Xref[k + 1]            # nominal-path term
-                lx1 = lx1 + 2.0 * self.q_p * np.array([ep[0], ep[1], 0.0, 0.0])
-                lxx1 = lxx1 + 2.0 * self.q_p * np.diag([1.0, 1.0, 0.0, 0.0])
-                Vx_n, Vxx_n = Vx + lx1, Vxx + lxx1
+                gb = gg[k]
+                lx1 = (2.0 * self.q_w * bb[k]) * gb
+                lx1[0] += 2.0 * self.q_p * EP[k, 0]; lx1[1] += 2.0 * self.q_p * EP[k, 1]
+                Vx_n = Vx + lx1
+                Vxx_n = Vxx + (2.0 * self.q_w) * np.outer(gb, gb) + D2
                 th, v = x[2], u[0]
-                A = np.array([[1, 0, -self.dt * v * math.sin(th), 0], [0, 1, self.dt * v * math.cos(th), 0],
-                              [0, 0, 1, 0], [0, 0, 0, 0]], float)
-                B = np.array([[self.dt * math.cos(th), 0], [self.dt * math.sin(th), 0], [0, self.dt], [0, 1]])
-                # stage cost on the rate: r_dw (u_w - x_4)^2
+                c, sn = math.cos(th), math.sin(th)
+                A[0, 2] = -self.dt * v * sn; A[1, 2] = self.dt * v * c
+                B[0, 0] = self.dt * c; B[1, 0] = self.dt * sn
                 dw = u[1] - x[3]
-                ew, e4 = np.array([0.0, 1.0]), np.array([0.0, 0.0, 0.0, 1.0])
-                Qx = A.T @ Vx_n - 2.0 * self.r_dw * dw * e4
-                Qu = 2.0 * self.R @ (u - u_nom) + B.T @ Vx_n + 2.0 * self.r_dw * dw * ew
-                Qxx = A.T @ Vxx_n @ A + 2.0 * self.r_dw * np.outer(e4, e4)
-                Quu = 2.0 * self.R + B.T @ Vxx_n @ B + 1e-6 * np.eye(2) + 2.0 * self.r_dw * np.outer(ew, ew)
-                Qux = B.T @ Vxx_n @ A - 2.0 * self.r_dw * np.outer(ew, e4)
-                Qi = np.linalg.inv(Quu)
+                Qx = A.T @ Vx_n; Qx[3] -= 2.0 * self.r_dw * dw
+                Qu = R2 @ (u - u_nom) + B.T @ Vx_n; Qu[1] += 2.0 * self.r_dw * dw
+                Qxx = A.T @ (Vxx_n @ A) + Qxx0
+                BV = B.T @ Vxx_n
+                Quu = BV @ B + Quu0
+                Qux = BV @ A - Qux0
+                det = Quu[0, 0] * Quu[1, 1] - Quu[0, 1] * Quu[1, 0]
+                Qi = np.array([[Quu[1, 1], -Quu[0, 1]], [-Quu[1, 0], Quu[0, 0]]]) / det
                 kff[k] = -Qi @ Qu
                 K[k] = -Qi @ Qux
-                Vx = Qx + K[k].T @ Quu @ kff[k] + K[k].T @ Qu + Qux.T @ kff[k]
-                Vxx = Qxx + K[k].T @ Quu @ K[k] + K[k].T @ Qux + Qux.T @ K[k]
+                KQ = K[k].T @ Quu
+                Vx = Qx + KQ @ kff[k] + K[k].T @ Qu + Qux.T @ kff[k]
+                Vxx = Qxx + KQ @ K[k] + K[k].T @ Qux + Qux.T @ K[k]
                 Vxx = 0.5 * (Vxx + Vxx.T)
             # Keep feasible plans feasible and allow infeasible starts to improve.
             improved = False
@@ -210,7 +253,11 @@ def install_bas(node, mates_attr="mates", pose_attrs=("x", "y", "th")):
     defaults = {"bas_horizon": 15, "bas_dt": 0.2, "bas_d_safe": 0.19, "bas_d_influence": 0.6,
                 "bas_q_w": 2e-4, "bas_r_w": 0.05, "bas_iters": 5, "bas_range": 1.2, "bas_q_p": 20.0,
                 "bas_r_dw": 2.0,   # turn-rate smoothness (tuned 2026-12-16)
-                "bas_follower_ref": "off"}   # off | blocked | always ("blocked" helped in the stand-in, hurt in Gazebo: pB_bas2)
+                "bas_follower_ref": "off",
+                "bas_infeasible": "turn",   # turn: no plan stays outside the margin -> turn in place, no
+                                            # forward motion | legacy: keep the best plan, stop only inside
+                "bas_log_s": 10.0,
+                "bas_thin": 0.0}            # [m] keep one obstacle point per cell of this size (0 = all)          # timing/fallback log period [s] (0 = off)   # off | blocked | always ("blocked" helped in the stand-in, hurt in Gazebo: pB_bas2)
     for k, d in defaults.items():
         node.declare_parameter(k, d)
     g = lambda k: node.get_parameter(k).value                                   # noqa: E731
@@ -298,6 +345,11 @@ def install_bas(node, mates_attr="mates", pose_attrs=("x", "y", "th")):
     node.detour = det
     raw_publish = node.cmd_pub.publish
     node.bas_stats = {"n": 0, "active": 0, "h_min": float("inf")}
+    filt.infeasible = str(g("bas_infeasible"))
+    filt.thin = float(g("bas_thin"))
+    import time as _time
+    log_n = max(1, int(round(float(g("bas_log_s")) * 10))) if float(g("bas_log_s")) > 0 else 0
+    tm = {"n": 0, "sum": 0.0, "max": 0.0, "over": 0, "inf": 0}
 
     def publish(msg):
         mates = list(getattr(node, mates_attr, {}).values()) if hasattr(node, mates_attr) else []
@@ -327,7 +379,18 @@ def install_bas(node, mates_attr="mates", pose_attrs=("x", "y", "th")):
             if g_active:
                 ref = None                      # plan around the detour command, not the path behind it
         node.bas_escape = ref is not None and not hasattr(node, "_lemniscate_xy")
+        t_s = _time.perf_counter()
         (v, w), info = filt.solve(u_nom, pts, ref_xy=ref)
+        el = _time.perf_counter() - t_s
+        if log_n:
+            tm["n"] += 1; tm["sum"] += el; tm["max"] = max(tm["max"], el)
+            tm["over"] += int(el > 0.1); tm["inf"] += int(not info["h_min"] > 0.0)
+            if tm["n"] >= log_n:
+                node.get_logger().info(
+                    f"[BaS] solve mean {1e3 * tm['sum'] / tm['n']:.0f} ms, max {1e3 * tm['max']:.0f} ms, "
+                    f"over 100 ms {100.0 * tm['over'] / tm['n']:.0f} %, infeasible {100.0 * tm['inf'] / tm['n']:.0f} % "
+                    f"({filt.infeasible})")
+                tm.update(n=0, sum=0.0, max=0.0, over=0, inf=0)
         node.avoiding = info["active"] or g_active
         st = node.bas_stats
         st["n"] += 1

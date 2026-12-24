@@ -249,7 +249,7 @@ class Phase2Core:
                         self.io.stop_robot(b)
             gone = self.failed | self.retired
             keep_deg = self.degraded - self.retired
-            if (new_dead or new_deg) and self.policy != "none":
+            if (new_dead or new_deg) and self.policy != "none" and any(b not in gone for b in self.ranks):
                 new = R.reassign(self.policy, self.ranks, failed=gone, degraded=keep_deg,
                                  poses=poses, shape=self.shape, spacing=self.spacing, topology=self.topology)
                 why = {"dead": new_dead, "degraded": new_deg}
@@ -265,7 +265,8 @@ class Phase2Core:
                     self.stage = None
                     new = R.reassign(self.policy, self.ranks, failed=gone, degraded=keep_deg,
                                      poses=poses, shape=self.shape, spacing=self.spacing, topology=self.topology)
-                    self._apply_ranks(t, new, {"handover_done": done}, poses)
+                    if new:
+                        self._apply_ranks(t, new, {"handover_done": done}, poses)
         self._record(t, poses, meas)
 
     # ------------------------------------------------------------ trace and metrics

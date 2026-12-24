@@ -42,6 +42,7 @@ export ROS_DOMAIN_ID=$DOM ROS_LOCALHOST_ONLY=1 GAZEBO_MASTER_URI=http://localhos
 export GAZEBO_MODEL_DATABASE_URI="" TURTLEBOT3_MODEL=burger PYTHONUNBUFFERED=1
 
 set +u                                   # ROS setup scripts read unset variables
+source /usr/share/gazebo/setup.sh        # model:// paths (ground_plane, sun): without it robots fall
 source /opt/ros/humble/setup.bash
 source "$WS/install/setup.bash"
 set -u
