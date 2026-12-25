@@ -29,7 +29,7 @@ Arguments (all optional)
                    path = exactly on the leader path (head-on APF stress test)
                    lanes = one obstacle in each follower lane (0.8 / 1.6 / 2.4 m, both sides),
                    leader path clear
-  controller_type  nkf | ptsmc                       (nkf)
+  controller_type  nkf | ptsmc (= smc) | kanayama    (nkf)
   heading_ref      velocity | parent                 (velocity)  theta_d along the station velocity,
                    or the frozen Set B law theta_d = parent heading
   twist_source     estimate | cmd                    (estimate)  PTSMC feedforward from the frozen

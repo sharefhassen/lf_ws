@@ -39,12 +39,14 @@ R_ROBOT = 0.105                       # TurtleBot3 Burger footprint radius
 W_SAT = 1.45                          # |w_cmd| counted as saturated (wmax = 1.5)
 KX, V_LEAD = 1.4, 0.10                # NKF steady-state lag prediction v_L / k_x
 SCENARIOS = {"none": "No obstacles", "offset": "Obstacles (offset)", "lag": "Initial lag 0.8 m",
-             "path": "Obstacles (head-on)"}
+             "path": "Obstacles (head-on)", "lanes": "Obstacles (follower lanes)"}
 SHAPES = {"v": "V-shape", "row": "Row", "column": "Column"}
-CTRL = {"nkf": "NKF", "ptsmc": "PTSMC"}
-# validated categorical slots 1-2 (dataviz reference palette, light mode)
+CTRL = {"nkf": "NKF", "kanayama": "Kanayama", "ptsmc": "SMC", "mpc": "MPC"}   # ptsmc = SMC in the paper
+# validated categorical slots 1-4 (dataviz reference palette, light mode)
 STYLE = {"nkf": dict(color="#257de0", marker="o", ls="-"),
-         "ptsmc": dict(color="#f47230", marker="s", ls="--")}
+         "kanayama": dict(color="#1aa37a", marker="^", ls="-."),
+         "ptsmc": dict(color="#f47230", marker="s", ls="--"),
+         "mpc": dict(color="#8a56d4", marker="D", ls=":")}
 
 
 # ------------------------------------------------------------------ metrics
@@ -199,19 +201,20 @@ def tables(c, out_md, out_tex):
     for scen in [s for s in SCENARIOS if s in set(c.scenario)]:
         cols = TABLE_COLS.get(scen, TABLE_COLS["offset"])
         sub = c[c.scenario == scen]
+        ctrls = [k for k in CTRL if k in set(sub.ctrl)]
         md += [f"## {SCENARIOS[scen]}", ""]
-        head = "| shape | N | " + " | ".join(f"{lab} NKF | {lab} PTSMC" for _, lab, _ in cols) + " |"
-        md += [head, "|" + "---|" * (2 + 2 * len(cols))]
+        head = "| shape | N | " + " | ".join(" | ".join(f"{lab} {CTRL[k]}" for k in ctrls) for _, lab, _ in cols) + " |"
+        md += [head, "|" + "---|" * (2 + len(ctrls) * len(cols))]
         tex += [r"\begin{table}[t]\centering\small",
-                rf"\caption{{Phase 1: {SCENARIOS[scen]}. NKF / PTSMC; mean over repeats.}}",
-                r"\begin{tabular}{ll" + "rr" * len(cols) + "}", r"\toprule",
-                "Shape & $N$ & " + " & ".join(rf"\multicolumn{{2}}{{c}}{{{lab}}}" for _, lab, _ in cols)
-                + r" \\", " & & " + " & ".join("NKF & PTSMC" for _ in cols) + r" \\", r"\midrule"]
+                rf"\caption{{{SCENARIOS[scen]}. {' / '.join(CTRL[k] for k in ctrls)}; mean over repeats.}}",
+                r"\begin{tabular}{ll" + "r" * len(ctrls) * len(cols) + "}", r"\toprule",
+                "Shape & $N$ & " + " & ".join(rf"\multicolumn{{{len(ctrls)}}}{{c}}{{{lab}}}" for _, lab, _ in cols)
+                + r" \\", " & & " + " & ".join(" & ".join(CTRL[k] for k in ctrls) for _ in cols) + r" \\", r"\midrule"]
         for shape in [s for s in SHAPES if s in set(sub["shape"])]:
             for n in sorted(sub[sub["shape"] == shape].N.unique()):
                 vals = []
                 for key, _, nd in cols:
-                    for ctrl in ("nkf", "ptsmc"):
+                    for ctrl in ctrls:
                         r = sub[(sub["shape"] == shape) & (sub.N == n) & (sub.ctrl == ctrl)]
                         v = r[key].iloc[0] if len(r) else np.nan
                         vals.append(fmt(v, nd, pct=key == "w_sat_frac"))
@@ -240,7 +243,7 @@ def figure(c, scen, key, ylabel, fname, out_dir, logy=False, ref=None, ymin=None
     fig, axes = plt.subplots(1, len(shapes), figsize=(2.5 * len(shapes) + 0.6, 2.6), sharey=True)
     axes = np.atleast_1d(axes)
     for ax, shape in zip(axes, shapes):
-        for ctrl in ("nkf", "ptsmc"):
+        for ctrl in [k for k in CTRL if k in set(sub.ctrl)]:
             d = sub[(sub["shape"] == shape) & (sub.ctrl == ctrl)].sort_values("N")
             if d.empty:
                 continue

@@ -28,7 +28,7 @@ publishing -- none of which changed behavior from before the extraction.
 import math
 import time
 from typing import List, Optional, Tuple
-from lf_leader_ctrl.controllers import NKFController, PTSMCController
+from lf_leader_ctrl.controllers import NKFController, PTSMCController, KanayamaController
 from lf_leader_ctrl.controllers.base_controller import station_velocity
 from lf_leader_ctrl.safety.obstacle_report import obstacle_report
 
@@ -333,15 +333,20 @@ class VShapeFollower(Node):
             ks=float(self.declare_parameter("smc_ks", 1.0).value),
         )
 
-        self.declare_parameter("controller_type", "nkf")   # "nkf" | "ptsmc"
+        self.kanayama = KanayamaController(v_nom=float(self.declare_parameter("kan_v_nom", 0.10).value))
+        self.declare_parameter("controller_type", "nkf")   # "nkf" | "ptsmc" (= "smc") | "kanayama"
         self.controller_type = str(self.get_parameter("controller_type").value).strip().lower()
+        if self.controller_type == "smc":
+            self.controller_type = "ptsmc"       # paper name; ptsmc kept in code and result folders
         if self.controller_type == "nkf":
             self.controller = self.nkf
         elif self.controller_type == "ptsmc":
             self.controller = self.ptsmc
+        elif self.controller_type == "kanayama":
+            self.controller = self.kanayama
         else:
             raise ValueError(
-                f"Unknown controller_type '{self.controller_type}' (expected 'nkf' or 'ptsmc')"
+                f"Unknown controller_type '{self.controller_type}' (expected nkf, ptsmc/smc or kanayama)"
             )
 
         # --------------------------
@@ -470,8 +475,10 @@ class VShapeFollower(Node):
         hold = float(self.get_parameter("leader_hold_scale").value)
         lat = str(self.get_parameter("leader_avoid_topic").value)
         self._apf_hold_scale = 1.0
+        self._cap_scale = 1.0          # the follower cap factor while the hold is active
         self._hold_after = float(self.get_parameter("leader_hold_after").value)
         if hold < 1.0 and lat:
+            self._cap_scale = hold
             layer = str(self.get_parameter("safety_layer").value)
 
             def _set_hold(on):
@@ -921,6 +928,10 @@ class VShapeFollower(Node):
             "kx": kx, "ky": ky, "kth": kth,
             "deadband": float(self.get_parameter("formation_deadband").value),
             "vmax": vmax, "wmax": wmax, "forward_only": forward_only,
+            "t": self._now_s(),
+            # cap factor now (1 = no hold). Informational: the cap is applied to the speed
+            # command identically for every controller (see the hold wrapper)
+            "hold": self._cap_scale if (self._cap_scale < 1.0 and self._hold_active()) else 1.0,
         }
         result = self.controller.compute_control(state)
 
