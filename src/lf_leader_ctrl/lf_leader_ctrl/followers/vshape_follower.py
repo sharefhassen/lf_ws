@@ -28,7 +28,7 @@ publishing -- none of which changed behavior from before the extraction.
 import math
 import time
 from typing import List, Optional, Tuple
-from lf_leader_ctrl.controllers import NKFController, PTSMCController, KanayamaController
+from lf_leader_ctrl.controllers import NKFController, PTSMCController, KanayamaController, MPCController
 from lf_leader_ctrl.controllers.base_controller import station_velocity
 from lf_leader_ctrl.safety.obstacle_report import obstacle_report
 
@@ -334,7 +334,18 @@ class VShapeFollower(Node):
         )
 
         self.kanayama = KanayamaController(v_nom=float(self.declare_parameter("kan_v_nom", 0.10).value))
-        self.declare_parameter("controller_type", "nkf")   # "nkf" | "ptsmc" (= "smc") | "kanayama"
+        self.mpc = MPCController(
+            horizon=int(self.declare_parameter("mpc_horizon", 20).value),
+            dt=float(self.declare_parameter("mpc_dt", 0.1).value),
+            q=(float(self.declare_parameter("mpc_qx", 20.0).value),
+               float(self.declare_parameter("mpc_qy", 20.0).value),
+               float(self.declare_parameter("mpc_qth", 4.0).value)),
+            r=(float(self.declare_parameter("mpc_rv", 1.0).value),
+               float(self.declare_parameter("mpc_rw", 1.0).value)),
+            p_terminal=float(self.declare_parameter("mpc_pT", 5.0).value),
+        )
+        self._mpc_ms = []          # solve times, logged every 1000 steps
+        self.declare_parameter("controller_type", "nkf")   # "nkf" | "ptsmc" (= "smc") | "kanayama" | "mpc"
         self.controller_type = str(self.get_parameter("controller_type").value).strip().lower()
         if self.controller_type == "smc":
             self.controller_type = "ptsmc"       # paper name; ptsmc kept in code and result folders
@@ -344,9 +355,11 @@ class VShapeFollower(Node):
             self.controller = self.ptsmc
         elif self.controller_type == "kanayama":
             self.controller = self.kanayama
+        elif self.controller_type == "mpc":
+            self.controller = self.mpc
         else:
             raise ValueError(
-                f"Unknown controller_type '{self.controller_type}' (expected nkf, ptsmc/smc or kanayama)"
+                f"Unknown controller_type '{self.controller_type}' (expected nkf, ptsmc/smc, kanayama or mpc)"
             )
 
         # --------------------------
@@ -934,6 +947,14 @@ class VShapeFollower(Node):
             "hold": self._cap_scale if (self._cap_scale < 1.0 and self._hold_active()) else 1.0,
         }
         result = self.controller.compute_control(state)
+        if self.controller is self.mpc:
+            self._mpc_ms.append(result["solve_ms"])
+            if len(self._mpc_ms) >= 1000:
+                ms = sorted(self._mpc_ms)
+                self.get_logger().info(
+                    f"[MPC] solve time over {len(ms)} steps: mean {sum(ms)/len(ms):.2f} ms, "
+                    f"p99 {ms[int(0.99*len(ms))-1]:.2f} ms, max {ms[-1]:.2f} ms")
+                self._mpc_ms = []
 
         if self.have_ref:
             vsx, vsy = station_velocity(self.ref_v, self.ref_w, state["offset_d"],

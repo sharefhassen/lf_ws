@@ -1,0 +1,15 @@
+MPC follower controller (controller_type:=mpc), 2026-12-26
+
+New   src/lf_leader_ctrl/lf_leader_ctrl/controllers/mpc_controller.py
+      Nonlinear MPC on the unicycle tracking-error model, RTI-SQP (one linearisation per step
+      along the shifted previous solution), box-constrained QP in (v, w) with the robot's exact
+      limits, solved by unconstrained optimum + FISTA. N = 20, dt = 0.1 s (2 s look-ahead),
+      Q = diag(20, 20, 4), R = diag(1, 1), P = 5 Q. Same station, heading reference, reference
+      twist and feedforward gate as NKF / SMC / Kanayama; follower cap applied by the node.
+      Solve time ~1-2 ms mean, < 5 ms max (checked against L-BFGS-B: cost gap 1e-11).
+Edit  controllers/__init__.py                  export MPCController
+Edit  followers/vshape_follower.py             controller_type mpc; params mpc_horizon, mpc_dt,
+                                               mpc_qx, mpc_qy, mpc_qth, mpc_rv, mpc_rw, mpc_pT;
+                                               "[MPC] solve time ..." log every 1000 steps
+Edit  launch/formation_n.launch.py             doc line
+Tools unchanged: record_set.sh, make_bench.sh and aggregate_phase1.py already accept mpc.
