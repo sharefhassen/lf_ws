@@ -158,11 +158,14 @@ OBSTACLE_PRESETS = {                       # (phase s, lateral offset n [m], +n 
 
 # Curve-specific layouts where the generic phases do not work. On the lemniscate of Bernoulli
 # s = pi/2 and 3pi/2 are the crossing, where a lane obstacle would sit on the other branch of the
-# leader path; the lane obstacles go on the lobes instead (checked: each obstacle is exactly |n|
-# from the leader path, >= 5 m from any other obstacle, for a = 13 m).
+# leader path; the lane obstacles go on the lobes instead, and away from s = 0 (the start: the
+# first version had (0.0, -0.8) there, exactly on the spawn point of row follower 2, which then
+# never rejoined -- fixed 2026-12-28). Checked for a = 13 m: each obstacle is exactly |n| from
+# the leader path, >= 4.4 m from any other obstacle, >= 3.6 m from every spawn pose (all shapes,
+# N = 1-7).
 CURVE_PRESETS = {
-    ("bernoulli", "lanes"): [(-0.55, 0.8), (0.0, -0.8), (0.55, 1.6),
-                             (math.pi - 0.55, -1.6), (math.pi, 2.4), (math.pi + 0.55, -2.4)],
+    ("bernoulli", "lanes"): [(-0.80, 0.8), (0.45, -0.8), (0.95, 1.6),
+                             (math.pi - 0.80, -1.6), (math.pi + 0.45, 2.4), (math.pi + 0.95, -2.4)],
 }
 
 
