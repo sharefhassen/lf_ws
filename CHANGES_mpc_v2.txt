@@ -1,0 +1,35 @@
+MPC v2 (2026-12-29) -- src/lf_leader_ctrl/lf_leader_ctrl/controllers/mpc_controller.py only
+
+Problem (Gazebo, lemniscate, row, obstacles in front of the leader, BaS): after a detour follower 2
+ended up ~5 m from its station facing away; it spun in place with v = 0 and w flipping +-w_max, and
+its error grew to 13 m. Stand-in reproduction: 9 of 24 far starts (3-5 m, any heading) never recovered.
+
+Causes and fixes
+1. Prediction model. The body-frame error model rotates the error vector with the robot. Forward Euler
+   inflated |(e_x, e_y)| by sqrt(1 + (w dt)^2) per step (+25 % over the horizon at w = 1.5), and the
+   Gauss-Newton Hessian charged turning ~ q |e|^2 dt^2, so at metres of error turning looked expensive.
+   -> Prediction now in a world-aligned frame centred on the robot: z+ = z + dt (v cos phi, v sin phi, w),
+      station reference r+ = r + dt (v_r cos r_th, v_r sin r_th, w_r). Same cost, weights and limits
+      (q_x = q_y, so the cost is the same as before for small errors).
+2. Step globalisation. A full Gauss-Newton step overshoots at large errors (position depends on heading
+   through a long lever arm): the iterate flipped between +-w_max. -> Backtracking line search on the
+   true nonlinear cost (alpha = 1, 1/2, ... 1/16; keep the warm start if none lowers the cost).
+3. Warm-start shift. The follower runs at 20 Hz, the MPC step is 0.1 s; the plan was shifted one MPC
+   step on every call. -> Shift by the number of whole MPC steps elapsed (0 or 1 at 20 Hz).
+
+Checks (stand-in)
+- Far starts (line and circle leader, offsets 3-5 m, 4 headings): 24/24 recover, final error <= 0.001 m
+  (before: 15/24, worst 14 m). A robot 5 m behind its station facing away turns round in ~2 s and drives
+  straight at v_max.
+- Jacobians vs finite differences: max error 2e-8.
+- Benchmark regression (N = 4, APF / BaS / CBF-QP, late RMS mean; before -> after):
+    circle path V      0.52/0.48/0.35 -> 0.53/0.42/0.31
+    circle path column 0.40/0.35/0.18 -> 0.32/0.30/0.17
+    circle path row    0.63/0.61/0.36 -> 0.74/0.57/0.36
+    circle lanes V     0.12/0.12/0.09 -> 0.12/0.15/0.10
+    circle lanes row   0.13/0.12/0.10 -> 0.12/0.14/0.11
+    free space ~0 (unchanged)
+    lemniscate path row: APF 0.37, CBF-QP 0.25, BaS 0.49 (worst follower 0.72; Gazebo before: 1.78 / 5.59)
+- No new parameters; launch files and follower unchanged.
+
+The MPC circle cluster results (job 2480648) used v1 and must be rerun with v2.

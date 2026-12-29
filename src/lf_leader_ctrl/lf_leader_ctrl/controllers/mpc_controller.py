@@ -8,12 +8,19 @@ Klancar & Skrjanc 2007), for the follower station.
 Station, heading reference and reference twist: the same as NKF, SMC and Kanayama
 (base_controller.heading_offset / station_velocity; the feedforward gate applies).
 
-Error in the follower body frame e = (e_x, e_y, e_th), inputs u = (v, w), reference twist
-(v_r, w_r) held constant over the horizon:
-    e+ = e + dt f(e, u),   f = ( w e_y - v + v_r cos e_th,  -w e_x + v_r sin e_th,  w_r - w )
+Prediction in a world-aligned frame centred on the robot (2026-12-29): robot pose z = (p_x, p_y, phi),
+z_0 = (0, 0, theta), z+ = z + dt (v cos phi, v sin phi, w); station reference r_0 = (dx, dy, theta + e_th)
+(heading taken on the robot's branch, so no wrapping inside the horizon), advanced with the reference
+twist (v_r, w_r) held constant:  r+ = r + dt (v_r cos r_th, v_r sin r_th, w_r).
 
-    min  sum_{k=1..N} e_k' Q e_k + sum_{k=0..N-1} (u_k - u_r)' R (u_k - u_r)   (terminal P = p_T Q)
+    min  sum_{k=1..N} (z_k - r_k)' Q (z_k - r_k) + sum_{k=0..N-1} (u_k - u_r)' R (u_k - u_r)   (terminal P = p_T Q)
     s.t. v_min <= v_k <= v_max,   -w_max <= w_k <= w_max,   u_r = (v_r, w_r)
+
+Why not the body-frame error model (used until 2026-12-28): there the error vector rotates with the
+robot; forward Euler inflates it by sqrt(1 + (w dt)^2) per step and the Gauss-Newton Hessian charges
+turning ~ q |e|^2 dt^2, so at metres of error a follower facing away from its station turned at
+~0.1 rad/s or not at all (Gazebo lemniscate, row head-on BaS: error 5 -> 13 m). In world coordinates
+turning in place leaves the position error unchanged, as it should.
 
 Each step: shift the previous input sequence, roll the NONLINEAR model out, linearise along
 that trajectory (time-varying A_k, B_k), and solve the box-constrained QP in the input
@@ -56,6 +63,8 @@ class MPCController(BaseController):
         self.ddelta_max = float(ddelta_max)
         self.ddelta_tau = float(ddelta_tau)
         self._prev = None          # (t, delta) for d(delta)/dt
+        self._t_plan = None
+        self.ls_alpha = 1.0        # time at which the stored plan's first input starts
         self._ddelta = 0.0
         self._U = np.zeros(2 * self.N)
         # block weights
@@ -70,18 +79,23 @@ class MPCController(BaseController):
     def clamp(v, lo, hi):
         return max(lo, min(v, hi))
 
-    def _rollout(self, e0, U, v_r, w_r):
+    def _rollout(self, th0, r0, U, v_r, w_r):
+        """Predicted robot pose z_k and station reference r_k in a world-aligned frame centred on the
+        robot (z_0 = (0, 0, th)); returns e_k = z_k - r_k and the Jacobians of z_{k+1} w.r.t. z_k, u_k."""
         N, dt = self.N, self.dt
-        E = np.zeros((N + 1, 3)); E[0] = e0
+        Z = np.zeros((N + 1, 3)); Z[0] = (0.0, 0.0, th0)
+        R = np.zeros((N + 1, 3)); R[0] = r0
         As, Bs = [], []
         for k in range(N):
-            ex, ey, eth = E[k]
+            ph = Z[k, 2]
             v, w = U[2 * k], U[2 * k + 1]
-            se, ce = math.sin(eth), math.cos(eth)
-            E[k + 1] = E[k] + dt * np.array([w * ey - v + v_r * ce, -w * ex + v_r * se, w_r - w])
-            As.append(np.eye(3) + dt * np.array([[0.0, w, -v_r * se], [-w, 0.0, v_r * ce], [0.0, 0.0, 0.0]]))
-            Bs.append(dt * np.array([[-1.0, ey], [0.0, -ex], [0.0, -1.0]]))
-        return E, As, Bs
+            c, s = math.cos(ph), math.sin(ph)
+            Z[k + 1] = Z[k] + dt * np.array([v * c, v * s, w])
+            rc, rs = math.cos(R[k, 2]), math.sin(R[k, 2])
+            R[k + 1] = R[k] + dt * np.array([v_r * rc, v_r * rs, w_r])
+            As.append(np.array([[1.0, 0.0, -dt * v * s], [0.0, 1.0, dt * v * c], [0.0, 0.0, 1.0]]))
+            Bs.append(np.array([[dt * c, 0.0], [dt * s, 0.0], [0.0, dt]]))
+        return Z - R, As, Bs
 
     def _gamma(self, As, Bs):
         N = self.N
@@ -110,21 +124,45 @@ class MPCController(BaseController):
             x, tk = x_new, t_new
         return x, True
 
-    def _solve(self, e0, v_r, w_r, lo, hi):
-        U = np.clip(np.concatenate([self._U[2:], self._U[-2:]]), lo, hi)   # shifted warm start
+    def _solve(self, th0, r0, v_r, w_r, lo, hi, n_shift=1):
+        # Warm start: the previous plan shifted by the number of MPC steps that have elapsed. The
+        # follower runs at 20 Hz and dt = 0.1 s, so shifting one step per call (as until 2026-12-28)
+        # put the plan half a step out of phase every other call and could sustain a period-2
+        # +-w_max flip.
+        n = int(min(max(n_shift, 0), self.N))
+        U = self._U if n == 0 else np.concatenate([self._U[2 * n:], np.tile(self._U[-2:], n)])
+        U = np.clip(U, lo, hi)
         Ur = np.tile([v_r, w_r], self.N)
         active = False
         for _ in range(self.sqp_iters):
-            E, As, Bs = self._rollout(e0, U, v_r, w_r)
+            E, As, Bs = self._rollout(th0, r0, U, v_r, w_r)
             G = self._gamma(As, Bs)
             GQ = G.T @ self._Qb
             H = GQ @ G + self._Rb
             f = GQ @ E[1:].reshape(-1) + self._Rb @ (U - Ur)
             dU, act = self._qp(H, f, lo - U, hi - U, np.zeros_like(U))
-            U = np.clip(U + dU, lo, hi)
+            # Backtracking on the true (nonlinear) cost: a full Gauss-Newton step overshoots when the
+            # station is metres away (position depends on heading through a long lever arm) and the
+            # iterate flipped between +-w_max. Accept the largest step in 1, 1/2, ... 1/16 that lowers
+            # the cost; keep the warm start if none does.
+            J0 = self._cost(E, U, Ur)
+            alpha = 1.0
+            while alpha >= 1.0 / 16.0:
+                Un = np.clip(U + alpha * dU, lo, hi)
+                En, _, _ = self._rollout(th0, r0, Un, v_r, w_r)
+                if self._cost(En, Un, Ur) < J0:
+                    U = Un
+                    break
+                alpha *= 0.5
+            self.ls_alpha = alpha if alpha >= 1.0 / 16.0 else 0.0
             active = active or act
         self.active = active
         return U
+
+    def _cost(self, E, U, Ur):
+        e = E[1:].reshape(-1)
+        du = U - Ur
+        return float(e @ self._Qb @ e + du @ self._Rb @ du)
 
     def compute_control(self, state: dict) -> dict:
         x, y, th = state["robot_x"], state["robot_y"], state["robot_theta"]
@@ -164,13 +202,20 @@ class MPCController(BaseController):
             self._prev = (t, delta)
         w_r = wL + self._ddelta
 
+
         # input box: the robot's exact limits
         lo = np.tile([vmin, -wmax], self.N)
         hi = np.tile([vmax, wmax], self.N)
         if not np.any(self._U):                     # first call: start from the reference twist
             self._U = np.clip(np.tile([v_r, w_r], self.N), lo, hi)
+        n_shift = 1
+        if t is not None:
+            if self._t_plan is None:
+                self._t_plan = t
+            n_shift = int(math.floor((t - self._t_plan) / self.dt + 1e-9))
+            self._t_plan += n_shift * self.dt
         t0 = time.perf_counter()
-        U = self._solve(np.array([ex, ey, eth]), v_r, w_r, lo, hi)
+        U = self._solve(th, np.array([dx, dy, th + eth]), v_r, w_r, lo, hi, n_shift)
         self.solve_ms = 1e3 * (time.perf_counter() - t0)
         self._U = U
 
@@ -180,4 +225,5 @@ class MPCController(BaseController):
         return {"v_track": v_track, "w_track": w_track, "xd": xd, "yd": yd, "thd": thd,
                 "dx": dx, "dy": dy, "ex": ex, "ey": ey, "eth": eth, "e_dist": e_dist,
                 "formation_err": formation_err, "v_r": v_r, "w_r": w_r,
-                "ddelta": self._ddelta, "solve_ms": self.solve_ms, "box_active": self.active}
+                "ddelta": self._ddelta, "solve_ms": self.solve_ms, "box_active": self.active,
+                "ls_alpha": self.ls_alpha}
